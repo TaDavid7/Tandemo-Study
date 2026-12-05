@@ -4,6 +4,9 @@ import { AnimatePresence, motion } from "framer-motion";
 import { api, authfetch, Card, Folder, useCards, useClientValue, useFolders, useRequireAuth } from "@/lib/api";
 import { Button, EASE_OUT, Field, FlipCard, Kbd, Modal, Notice, Panel, Swipeable, inputClass } from "@/components/ui";
 import { useMobile } from "@/components/AppShell";
+import { QuestionText, useQuestionText } from "@/components/Speak";
+import { preloadClips } from "@/lib/audio";
+import { needsAudio } from "@/lib/cardLines";
 import {
   IMPORT_BATCH_SIZE, MAX_FILE_BYTES, MAX_IMPORT_CARDS, FolderFileCard,
   buildFolderFile, chunk, downloadTextFile, exportFileName, parseFolderFile, uniqueFolderName,
@@ -20,6 +23,7 @@ type Dialog =
   | { kind: "pdf" }
   | { kind: "import" }
   | { kind: "importInto" }
+  | { kind: "audio" }
   | { kind: "rename" }
   | { kind: "deleteFolder" }
   | { kind: "deleteCard"; card: Card }
@@ -76,6 +80,16 @@ export default function DecksPage() {
     setFolderId(f._id);
   }, [setFolders]);
   const openImport = useCallback(() => setDialog({ kind: "import" }), []);
+  const cardUpdated = useCallback((c: Card) => setCards((all) => all.map((x) => (x._id === c._id ? c : x))), [setCards]);
+
+  const current = cards[Math.min(index, cards.length - 1)];
+  const front = useQuestionText(current);
+  // Load this card's clips, and its neighbours', before they're needed.
+  useEffect(() => {
+    if (!cards.length) return;
+    const at = Math.min(index, cards.length - 1);
+    preloadClips(cards[at], cards[(at + 1) % cards.length], cards[(at - 1 + cards.length) % cards.length]);
+  }, [cards, index]);
 
   // Keyboard: ← → to move, space to flip.
   useEffect(() => {
@@ -92,8 +106,6 @@ export default function DecksPage() {
   });
 
   if (!signedIn) return null;
-
-  const current = cards[Math.min(index, cards.length - 1)];
 
   return (
     <div className="grid grid-cols-[15rem_1fr] gap-12 mobile:grid-cols-1 mobile:gap-6">
@@ -134,6 +146,15 @@ export default function DecksPage() {
                       className="ml-3 underline-offset-4 hover:text-ink hover:underline disabled:opacity-40"
                     >
                       Export
+                    </button>
+                  )}
+                  {cards.length > 0 && (
+                    <button
+                      disabled={cardsLoading}
+                      onClick={() => setDialog({ kind: "audio" })}
+                      className="ml-3 underline-offset-4 hover:text-ink hover:underline disabled:opacity-40"
+                    >
+                      Generate audio
                     </button>
                   )}
                   <button onClick={() => setDialog({ kind: "deleteFolder" })} className="ml-3 underline-offset-4 hover:text-bad hover:underline">Delete</button>
@@ -180,7 +201,7 @@ export default function DecksPage() {
                         <Swipeable enabled={mobile} onSwipe={(step) => go(step, true)}>
                           <FlipCard
                             className="h-full"
-                            front={current.question}
+                            front={front}
                             back={current.answer}
                             flipped={flipped}
                             onFlip={() => setFlipped((f) => !f)}
@@ -204,6 +225,7 @@ export default function DecksPage() {
                   onOpen={openCard}
                   onEdit={editCard}
                   onDelete={deleteCard}
+                  onUpdated={cardUpdated}
                 />
               </>
             ) : (
@@ -246,6 +268,15 @@ export default function DecksPage() {
           into={{ folder, count: cards.length }}
           onClose={() => setDialog(null)}
           onImported={reload}
+        />
+      )}
+      {folder && (
+        <AudioDialog
+          open={dialog?.kind === "audio"}
+          folder={folder}
+          missing={cards.filter(needsAudio).length}
+          onClose={() => setDialog(null)}
+          onFinished={reload}
         />
       )}
       <RenameDialog
@@ -365,10 +396,11 @@ function ArrowButton({ dir, onClick }: { dir: 1 | -1; onClick: () => void }) {
 
 // Memoized and independent of the current card, so moving through the deck doesn't re-render every row.
 const CardList = memo(function CardList({
-  cards, onOpen, onEdit, onDelete,
+  cards, onOpen, onEdit, onDelete, onUpdated,
 }: {
   cards: Card[];
   onOpen: (i: number) => void; onEdit: (c: Card) => void; onDelete: (c: Card) => void;
+  onUpdated: (c: Card) => void;
 }) {
   return (
     <div className="mt-16">
@@ -390,9 +422,13 @@ const CardList = memo(function CardList({
                 className="group grid grid-cols-[2.5rem_1fr_1fr_auto] items-center gap-4 px-4 py-3 transition-colors hover:bg-ink/[0.03] mobile:grid-cols-[1.25rem_minmax(0,1fr)_auto] mobile:gap-x-3 mobile:gap-y-0.5 mobile:px-3"
               >
                 <span className="text-sm tabular-nums text-muted mobile:row-span-2 mobile:self-start mobile:pt-0.5">{i + 1}</span>
-                <button onClick={() => onOpen(i)} className="truncate text-left font-medium">{c.question}</button>
+                {/* The question's lines run together on one line here, each with its 🔊 if it has a clip. */}
+                <button onClick={() => onOpen(i)} className="truncate text-left font-medium">
+                  <QuestionText question={c.question} audio={c.audio} />
+                </button>
                 <button onClick={() => onOpen(i)} className="truncate text-left text-muted mobile:col-start-2 mobile:row-start-2 mobile:text-sm">{c.answer}</button>
                 <span className="flex gap-1 opacity-60 transition-opacity group-hover:opacity-100 mobile:col-start-3 mobile:row-span-2 mobile:row-start-1 mobile:opacity-100">
+                  {needsAudio(c) && <MakeAudioButton card={c} onUpdated={onUpdated} />}
                   <Button size="sm" variant="ghost" onClick={() => onEdit(c)}>Edit</Button>
                   <Button size="sm" variant="ghost" className="hover:text-bad" onClick={() => onDelete(c)}>Delete</Button>
                 </span>
@@ -780,6 +816,136 @@ function ImportFolderDialog({
             <Button disabled={state.step !== "ready" || (!into && !name.trim())}>Import</Button>
           </div>
         </form>
+      )}
+    </Modal>
+  );
+}
+
+/** Makes the missing clips for one card (POST /api/flashcards/:id/audio). Shown in the card list. */
+function MakeAudioButton({ card, onUpdated }: { card: Card; onUpdated: (c: Card) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      disabled={busy}
+      title={error ?? "Make spoken audio for this card's words"}
+      className={error ? "text-bad hover:text-bad" : undefined}
+      onClick={async () => {
+        setBusy(true);
+        setError(null);
+        try {
+          onUpdated((await api<{ card: Card }>(`/api/flashcards/${card._id}/audio`, "POST")).card);
+        } catch (err) {
+          setError((err as Error).message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {busy ? "Making…" : error ? "Audio failed" : "Audio"}
+    </Button>
+  );
+}
+
+/** POST /api/folders/:id/audio: one ~10-second piece of the work (backend/lib/cardAudio.js). */
+type FolderAudioResult = {
+  made: number; reused: number;
+  cardsToDo: number; cardsDone: number; cardsLeft: number;
+  stopped: { code: string; message: string } | null;
+};
+
+type AudioRun =
+  | { step: "ready" }
+  | { step: "running"; done: number; total: number; made: number; reused: number }
+  | { step: "finished"; done: number; total: number; made: number; reused: number; stopped: string | null };
+
+const clips = (n: number) => `${n} clip${n === 1 ? "" : "s"}`;
+
+/**
+ * Makes spoken audio for every card in the folder that's missing some. The server
+ * works for about 10 seconds per request, so this keeps asking until it's done or
+ * stops (at the daily limit, say), showing progress in between.
+ */
+function AudioDialog({
+  open, folder, missing, onClose, onFinished,
+}: { open: boolean; folder: Folder; missing: number; onClose: () => void; onFinished: () => void }) {
+  const [run, setRun] = useState<AudioRun>({ step: "ready" });
+  useResetOnOpen(open, () => setRun({ step: "ready" }));
+  const busy = run.step === "running";
+
+  const start = async () => {
+    let made = 0, reused = 0, total: number | null = null, done = 0, stalls = 0;
+    let stopped: string | null = null;
+    setRun({ step: "running", done, total: missing, made, reused });
+    try {
+      for (;;) {
+        // Safe to retry: clips already made come from the cache.
+        const r = await withRetries(() => api<FolderAudioResult>(`/api/folders/${folder._id}/audio`, "POST"));
+        made += r.made;
+        reused += r.reused;
+        total ??= r.cardsToDo;
+        done = Math.max(0, total - r.cardsLeft);
+        setRun({ step: "running", done, total, made, reused });
+        if (r.stopped) { stopped = r.stopped.message; break; }
+        if (r.cardsLeft === 0) break;
+        stalls = r.cardsDone === 0 ? stalls + 1 : 0;
+        if (stalls >= 2) { stopped = "No progress was made. Try again in a minute."; break; }
+      }
+    } catch (err) {
+      stopped = (err as Error).message;
+    }
+    setRun({ step: "finished", done, total: total ?? 0, made, reused, stopped });
+    onFinished(); // reload the cards, with their new clips
+  };
+
+  const summary = (r: { made: number; reused: number }) =>
+    `${clips(r.made)} made, ${r.reused} already existed.`;
+
+  return (
+    <Modal open={open} onClose={busy ? () => {} : onClose} title={`Generate audio for “${folder.name}”`}>
+      {run.step === "ready" ? (
+        <>
+          <p className="text-sm text-muted">
+            Reads each word on the question side aloud and saves the clip on the card, so a 🔊 button plays it while
+            you study. A single kanji on the first line is skipped. Lines that already have audio are skipped, and
+            words made before, in any folder, are reused. There&apos;s a daily limit on new clips.
+          </p>
+          <p className="mt-4 text-sm">
+            {missing > 0
+              ? `${missing} card${missing === 1 ? " has" : "s have"} words without audio.`
+              : "Every card already has audio. Running it again checks for missing clips."}
+          </p>
+          <div className="flex justify-end gap-2 pt-6">
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button onClick={start}>Generate audio</Button>
+          </div>
+        </>
+      ) : (
+        <div>
+          <div className="mb-2 flex justify-between text-sm">
+            <span className="font-medium">
+              {run.step === "running" ? "Making audio…" : run.stopped ? "Stopped" : "Audio finished"}
+            </span>
+            <span className="tabular-nums text-muted">{run.done} / {run.total} cards</span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-ink/10">
+            <div
+              className={`h-full rounded-full transition-[width] duration-300 ${run.step === "finished" && run.stopped ? "bg-bad" : "bg-good"}`}
+              style={{ width: `${run.total ? (run.done / run.total) * 100 : 100}%` }}
+            />
+          </div>
+          <div className="mt-4 min-h-10">
+            {run.step === "running" && <p className="text-sm text-muted">{summary(run)}</p>}
+            {run.step === "finished" && (run.stopped
+              ? <Notice>{run.made + run.reused > 0 && `${summary(run)} Then it stopped: `}{run.stopped}</Notice>
+              : <Notice tone="good">{run.total === 0 && run.made + run.reused === 0 ? "Every card already has audio." : summary(run)}</Notice>)}
+          </div>
+          <div className="flex justify-end pt-2">
+            <Button onClick={onClose} disabled={busy}>{busy ? "Working…" : "Close"}</Button>
+          </div>
+        </div>
       )}
     </Modal>
   );

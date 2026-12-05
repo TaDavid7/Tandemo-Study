@@ -4,6 +4,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { api, Card, Folder, shuffle, useFolders, useRequireAuth } from "@/lib/api";
 import { Button, Chip, FlipCard, Kbd, Notice, PageHeader, Panel } from "@/components/ui";
+import { useQuestionText } from "@/components/Speak";
+import { preloadClips } from "@/lib/audio";
 
 type TodayCount = { review: number; news: number; maxNewPerFolder: number };
 
@@ -114,6 +116,10 @@ function Session({ onExit }: { onExit: () => void }) {
   const graded = useRef(new Set<string>());
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const front = useQuestionText(current);
+
+  // Load this card's clips, and the next one's, before they're needed.
+  useEffect(() => preloadClips(current, queue.find((c) => c._id !== current?._id)), [current, queue]);
 
   const deal = useCallback((cards: Card[]) => {
     setQueue(cards);
@@ -239,7 +245,7 @@ function Session({ onExit }: { onExit: () => void }) {
             exit={{ opacity: 0, y: -40, rotate: -4 }}
             transition={{ type: "spring", stiffness: 360, damping: 30 }}
           >
-            <FlipCard className="h-full" front={current.question} back={current.answer} flipped={flipped} onFlip={() => setFlipped((f) => !f)} />
+            <FlipCard className="h-full" front={front} back={current.answer} flipped={flipped} onFlip={() => setFlipped((f) => !f)} />
           </motion.div>
         </AnimatePresence>
       </div>

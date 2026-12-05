@@ -4,6 +4,8 @@ import { AnimatePresence, motion, useAnimationControls } from "framer-motion";
 import Link from "next/link";
 import { Card, shuffle, useCards, useFolders, useRequireAuth } from "@/lib/api";
 import { Button, Chip, FitText, PageHeader, Panel, inputClass } from "@/components/ui";
+import { QuestionText } from "@/components/Speak";
+import { preloadClips } from "@/lib/audio";
 
 const PRESETS = [30, 60, 120, 300];
 const MIN_CARDS = 5;
@@ -94,15 +96,19 @@ function Game({ cards, seconds, onExit }: { cards: Card[]; seconds: number; onEx
   // After a wrong guess the answer goes on the line under the question, so it sits on
   // the card's rules too. Memoized: FitText refits whenever its children change.
   const question = deck[i]?.question;
+  const audio = deck[i]?.audio;
   const cardText = useMemo(
     () => (
       <>
-        {question}
+        {question !== undefined && <QuestionText question={question} audio={audio} />}
         {reveal !== null && <span className="block text-bad">Answer: {reveal}</span>}
       </>
     ),
-    [question, reveal]
+    [question, audio, reveal]
   );
+
+  // Load this card's clips, and the next one's, before they're needed.
+  useEffect(() => preloadClips(deck[i], deck[i + 1]), [deck, i]);
 
   useEffect(() => {
     if (over) return;
@@ -167,7 +173,7 @@ function Game({ cards, seconds, onExit }: { cards: Card[]; seconds: number; onEx
             <Panel className="divide-y divide-line">
               {missed.map((c) => (
                 <div key={c._id} className="grid grid-cols-2 gap-4 px-4 py-3">
-                  <span className="whitespace-pre-wrap break-words">{c.question}</span>
+                  <span className="whitespace-pre-wrap break-words"><QuestionText question={c.question} audio={c.audio} /></span>
                   <span className="whitespace-pre-wrap break-words text-muted">{c.answer}</span>
                 </div>
               ))}

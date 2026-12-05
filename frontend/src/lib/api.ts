@@ -22,7 +22,12 @@ export type Card = {
   reps?: number;
   lapses?: number;
   due?: string;
+  /** Spoken clips for lines of the question (lib/audio.ts plays them). */
+  audio?: CardAudio[];
 };
+
+/** One clip on a card: `text` is a line of the question, `media` the clip's id (GET /api/media/:id). */
+export type CardAudio = { text: string; media: string };
 
 export type RoomPlayer = { socketId: string; username: string; score: number };
 

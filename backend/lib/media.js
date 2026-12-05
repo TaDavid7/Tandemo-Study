@@ -79,14 +79,19 @@ function mediaIdsOf(cards) {
  * cards are deleted or lose audio. Never throws: a clip left behind only costs space.
  */
 async function deleteUnusedMedia(ids) {
-  for (const id of ids) {
-    try {
-      if (await Flashcard.exists({ "audio.media": id })) continue;
-      const media = await Media.findByIdAndDelete(id);
-      if (media) await deleteFile(media.fileId);
-    } catch (e) {
-      console.error("Media cleanup failed:", e?.message || e);
-    }
+  if (!ids.length) return;
+  try {
+    const objectIds = ids.map((id) => new mongoose.Types.ObjectId(String(id)));
+    const stillUsed = new Set(
+      (await Flashcard.distinct("audio.media", { "audio.media": { $in: objectIds } })).map(String)
+    );
+    const unused = objectIds.filter((id) => !stillUsed.has(String(id)));
+    if (!unused.length) return;
+    const docs = await Media.find({ _id: { $in: unused } }).select("fileId").lean();
+    await Media.deleteMany({ _id: { $in: docs.map((d) => d._id) } });
+    for (const d of docs) await deleteFile(d.fileId);
+  } catch (e) {
+    console.error("Media cleanup failed:", e?.message || e);
   }
 }
 

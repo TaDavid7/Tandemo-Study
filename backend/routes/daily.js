@@ -6,7 +6,7 @@ const { nextSchedule, todayBounds, parseTzOffset, MAX_REVIEW, MAX_NEW } = requir
 
 const router = express.Router();
 
-const CARD_FIELDS = { question: 1, answer: 1, folder: 1, ease: 1, interval: 1, reps: 1, lapses: 1, due: 1 };
+const CARD_FIELDS = { question: 1, answer: 1, audio: 1, folder: 1, ease: 1, interval: 1, reps: 1, lapses: 1, due: 1 };
 
 /** Matches the cards in the folders the user picked for Daily. */
 async function sessionMatch(userId) {

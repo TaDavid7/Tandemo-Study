@@ -1,11 +1,17 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const multer = require("multer");
 const pdfParse = require("pdf-parse");
 const Flashcard = require("../models/Flashcard");
 const Folder = require("../models/Folder");
 const UsageLog = require("../models/UsageLog");
+const Media = require("../models/Media");
 const auth = require("../middleware/auth");
 const { generateFlashcardsFromTextWithAI } = require("../lib/ai");
+const { deleteUnusedMedia, mediaIdsOf } = require("../lib/media");
+const { questionLines, audioForQuestion } = require("../lib/cardLines");
+const { fillCardAudio, liveMediaIds, describeError } = require("../lib/cardAudio");
+const { TtsError } = require("../lib/tts");
 
 const router = express.Router();
 
@@ -51,6 +57,24 @@ router.post("/", auth, async (req, res) => {
 // these match IMPORT_BATCH_SIZE and MAX_IMPORT_CARDS in frontend/src/lib/folderFile.ts.
 const IMPORT_BATCH_SIZE = 25;
 const MAX_IMPORT_CARDS = 500;
+// Clips one imported card can carry. Same as MAX_AUDIO_PER_CARD in folderFile.ts.
+const MAX_AUDIO_PER_CARD = 20;
+
+/**
+ * Checks a card's optional "audio" list from an import: [{ text, media }], each text a
+ * line of the question and each media an id. Returns an error message, or null.
+ */
+function audioProblem(question, audio) {
+  if (audio === undefined) return null;
+  if (!Array.isArray(audio)) return '"audio" must be a list.';
+  if (audio.length > MAX_AUDIO_PER_CARD) return `at most ${MAX_AUDIO_PER_CARD} audio clips per card.`;
+  const lines = questionLines(question);
+  for (const a of audio) {
+    if (typeof a?.text !== "string" || !lines.includes(a.text.trim())) return "each audio clip's text must be a line of the question.";
+    if (!mongoose.isValidObjectId(a?.media)) return "each audio clip needs a media id.";
+  }
+  return null;
+}
 
 router.post("/batch", auth, async (req, res) => {
   try {
@@ -73,6 +97,18 @@ router.post("/batch", auth, async (req, res) => {
         error: `Card ${bad + 1} needs a question and an answer of up to ${MAX_CHARS} characters each.`,
       });
     }
+    for (let i = 0; i < cards.length; i++) {
+      const problem = audioProblem(cards[i].question, cards[i].audio);
+      if (problem) return res.status(400).json({ error: `Card ${i + 1}: ${problem}` });
+    }
+    // Every clip must be one this user made or uploaded (POST /api/media).
+    const mediaIds = mediaIdsOf(cards);
+    if (mediaIds.length) {
+      const owned = await Media.countDocuments({ _id: { $in: mediaIds }, owners: req.user._id });
+      if (owned !== mediaIds.length) {
+        return res.status(400).json({ error: "Some audio clips weren't found. Upload them with POST /api/media first." });
+      }
+    }
 
     const folder = await Folder.findOne({ _id: folderId, user: req.user._id });
     if (!folder) return res.status(404).json({ error: "Folder not found" });
@@ -83,12 +119,17 @@ router.post("/batch", auth, async (req, res) => {
     }
 
     const created = await Flashcard.insertMany(
-      cards.map((c) => ({
-        question: c.question.trim(),
-        answer: c.answer.trim(),
-        folder: folder._id,
-        user: req.user._id,
-      }))
+      cards.map((c) => {
+        const question = c.question.trim();
+        const audio = (c.audio || []).map((a) => ({ text: a.text.trim(), media: a.media }));
+        return {
+          question,
+          answer: c.answer.trim(),
+          audio: audioForQuestion(question, audio),
+          folder: folder._id,
+          user: req.user._id,
+        };
+      })
     );
     res.status(201).json({ createdCount: created.length });
   } catch (e) {
@@ -103,16 +144,22 @@ router.patch("/:id", auth, async (req, res) => {
     if (tooLong(question, answer)) {
       return res.status(400).json({ error: `Keep the question and answer to ${MAX_CHARS} characters each.` });
     }
+    const before = await Flashcard.findOne({ _id: req.params.id, user: req.user._id }).lean();
+    if (!before) return res.status(404).json({ error: "not found" });
+    // A changed question keeps only the clips for lines it still has.
+    const audio = question ? audioForQuestion(question.trim(), before.audio) : undefined;
     const card = await Flashcard.findOneAndUpdate(
       { _id: req.params.id, user: req.user._id },
       {
         ...(question && { question }),
         ...(answer && { answer }),
         ...(folder && { folder }),
+        ...(audio && { audio }),
       },
       { new: true }
     );
     if (!card) return res.status(404).json({ error: "not found" });
+    if (audio && audio.length < (before.audio || []).length) await deleteUnusedMedia(mediaIdsOf([before]));
     res.json(card);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -123,7 +170,28 @@ router.delete("/:id", auth, async (req, res) => {
   try {
     const del = await Flashcard.findOneAndDelete({ _id: req.params.id, user: req.user._id });
     if (!del) return res.status(404).json({ error: "not found" });
+    await deleteUnusedMedia(mediaIdsOf([del]));
     res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST /api/flashcards/:id/audio — make the missing clips for one card (lib/cardAudio.js).
+// Returns the card with its audio, and how many clips were made and reused.
+router.post("/:id/audio", auth, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "not found" });
+    const card = await Flashcard.findOne({ _id: req.params.id, user: req.user._id }).lean();
+    if (!card) return res.status(404).json({ error: "not found" });
+    const r = await fillCardAudio(card, req.user._id, await liveMediaIds([card]));
+    const updated = await Flashcard.findById(card._id).lean();
+    if (r.error) {
+      const { message } = describeError(r.error);
+      const status = r.error instanceof TtsError ? r.error.status : 500;
+      return res.status(status).json({ error: message, made: r.made, reused: r.reused, card: updated });
+    }
+    res.json({ made: r.made, reused: r.reused, card: updated });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

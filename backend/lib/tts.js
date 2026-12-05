@@ -15,7 +15,8 @@ const ENDPOINT = "https://texttospeech.googleapis.com/v1/text:synthesize";
 const LANGUAGE_CODE = "ja-JP";
 const DEFAULT_VOICE = "ja-JP-Chirp3-HD-Charon";
 const DEFAULT_DAILY_LIMIT = 300;
-const REQUEST_TIMEOUT_MS = 20_000;
+// With the folder route's 10 s budget this keeps a request under the Next.js proxy's 30 s.
+const REQUEST_TIMEOUT_MS = 15_000;
 
 class TtsError extends Error {
   /** code: "not_configured" | "daily_limit" | "google_failed" */

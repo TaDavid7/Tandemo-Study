@@ -2,7 +2,7 @@
 // at the root of the repo; keep the two in step.
 //
 // Version 1 is a .json file of questions and answers. Version 2 adds audio clips:
-// a .nandemo.zip holding folder.json and a media/ folder (zip handling is in
+// a .tandemo.zip holding folder.json and a media/ folder (zip handling is in
 // folderZip.ts). Nothing here touches the zip or the network, so it can be tested
 // with plain `node --test`.
 import type { Card } from "@/lib/api";
@@ -21,7 +21,7 @@ export const IMPORT_BATCH_SIZE = 25;
 export const MAX_CARD_CHARS = 500;
 /** Largest .json file (or folder.json inside a zip) the import accepts. 500 full-length cards fit with room to spare. */
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
-/** Largest .nandemo.zip the import accepts. */
+/** Largest .tandemo.zip the import accepts. */
 export const MAX_ZIP_BYTES = 50 * 1024 * 1024;
 /** Largest audio clip. Same as MAX_MEDIA_BYTES in backend/routes/media.js. */
 export const MAX_MEDIA_BYTES = 2 * 1024 * 1024;
@@ -80,7 +80,7 @@ export function downloadFile(fileName: string, data: Blob | string) {
 /** A file name for a folder's export, safe on every operating system. */
 export function exportFileName(folderName: string, zip = false) {
   const safe = folderName.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").trim() || "folder";
-  return zip ? `${safe}.nandemo.zip` : `${safe}.json`;
+  return zip ? `${safe}.tandemo.zip` : `${safe}.json`;
 }
 
 /** Whether a file name looks like a folder zip rather than a .json file. */
@@ -156,7 +156,8 @@ export function parseFolderFile(text: string, fileName: string, mediaFiles: Set<
     return { ok: false, errors: more > 0 ? [...errors.slice(0, MAX_ERRORS_SHOWN), `…and ${more} more.`] : errors };
   }
 
-  const fromFile = fileName.replace(/(\.nandemo)?\.(zip|json)$/i, "").trim();
+  // .tandemo.zip is what export writes; .nandemo.zip is the older name, still accepted.
+  const fromFile = fileName.replace(/(\.[nt]andemo)?\.(zip|json)$/i, "").trim();
   const name = (typeof obj.name === "string" && obj.name.trim()) || fromFile || "Imported folder";
   return { ok: true, name, cards };
 }
@@ -167,7 +168,7 @@ function parseCardAudio(
 ): FolderFileAudio[] {
   if (raw === undefined || (Array.isArray(raw) && raw.length === 0)) return [];
   if (!Array.isArray(raw)) { fail('"audio" must be a list.'); return []; }
-  if (!mediaFiles) { fail("has audio, which needs a .nandemo.zip file with a media folder, not a .json file."); return []; }
+  if (!mediaFiles) { fail("has audio, which needs a .tandemo.zip file with a media folder, not a .json file."); return []; }
   if (raw.length > MAX_AUDIO_PER_CARD) { fail(`has ${raw.length} audio clips. A card can have at most ${MAX_AUDIO_PER_CARD}.`); return []; }
   const lines = questionLines(question);
   const out: FolderFileAudio[] = [];

@@ -1,4 +1,4 @@
-// Version 2 folder files: a .nandemo.zip holding folder.json and media/<file> clips
+// Version 2 folder files: a .tandemo.zip holding folder.json and media/<file> clips
 // (folderDetails.md). The JSON inside is checked by parseFolderFile in folderFile.ts.
 // Import this module with import() so JSZip only loads when a zip is used.
 import JSZip from "jszip";

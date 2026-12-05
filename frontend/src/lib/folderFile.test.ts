@@ -40,7 +40,7 @@ test("a version 2 .json without audio is fine; with audio it needs a zip", () =>
   ok(parseFolderFile(v2([{ question: "q", answer: "a", audio: [] }]), "x.json"));
   assert.match(
     errorsOf(parseFolderFile(v2([{ question: "消\n消しゴム", answer: "a", audio: [{ text: "消しゴム", file: `${H}.mp3` }] }]), "x.json")),
-    /Card 1: has audio, which needs a \.nandemo\.zip/
+    /Card 1: has audio, which needs a .tandemo.zip/
   );
 });
 
@@ -50,7 +50,7 @@ test("zip cards keep their clips", () => {
       { question: "消\n消しゴム\n消防車", answer: "けす", audio: [{ text: "消しゴム", file: `${H}.mp3` }, { text: " 消防車 ", file: "b.ogg" }] },
       { question: "火", answer: "ひ" },
     ]),
-    "Kanji.nandemo.zip",
+    "Kanji.tandemo.zip",
     new Set([`${H}.mp3`, "b.ogg", "unused.mp3"])
   ));
   assert.deepEqual(r.cards[0].audio, [{ text: "消しゴム", file: `${H}.mp3` }, { text: "消防車", file: "b.ogg" }]);
@@ -91,12 +91,21 @@ test("export writes version 1 without audio, version 2 with, and reads back", ()
   assert.deepEqual(file.cards[0].audio, [{ text: "消しゴム", file: `${H}.mp3` }]);
   assert.equal(file.cards[1].audio, undefined);
 
-  const back = ok(parseFolderFile(text, "Kanji.nandemo.zip", new Set([`${H}.mp3`])));
+  const back = ok(parseFolderFile(text, "Kanji.tandemo.zip", new Set([`${H}.mp3`])));
   assert.equal(back.name, "Kanji");
   assert.deepEqual(back.cards[0].audio, [{ text: "消しゴム", file: `${H}.mp3` }]);
 });
 
 test("export file names", () => {
   assert.equal(exportFileName("Kanji: N4"), "Kanji_ N4.json");
-  assert.equal(exportFileName("Kanji: N4", true), "Kanji_ N4.nandemo.zip");
+  assert.equal(exportFileName("Kanji: N4", true), "Kanji_ N4.tandemo.zip");
+});
+
+test("a file without a name is named after the file", () => {
+  const nameFrom = (fileName: string) => ok(parseFolderFile('{"cards":[{"question":"q","answer":"a"}]}', fileName)).name;
+  assert.equal(nameFrom("Kanji N4.tandemo.zip"), "Kanji N4");
+  assert.equal(nameFrom("Kanji N4.nandemo.zip"), "Kanji N4"); // the older name
+  assert.equal(nameFrom("Kanji.zip"), "Kanji");
+  assert.equal(nameFrom("Kanji.JSON"), "Kanji");
+  assert.equal(nameFrom("notes-json"), "notes-json");
 });

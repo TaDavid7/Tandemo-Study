@@ -66,7 +66,7 @@ export default function DecksPage() {
     setExportError(null);
   }
 
-  // A folder whose cards have audio exports as a .nandemo.zip with the clips; otherwise as .json.
+  // A folder whose cards have audio exports as a .tandemo.zip with the clips; otherwise as .json.
   const exportFolder = async () => {
     if (!folder || exporting) return;
     setExportError(null);
@@ -676,7 +676,7 @@ function overLimitMessage(folderName: string, have: number, adding: number) {
 }
 
 /**
- * Reads a folder file (format in folderDetails.md): a .json, or a .nandemo.zip with
+ * Reads a folder file (format in folderDetails.md): a .json, or a .tandemo.zip with
  * audio clips. Checks all of it first, uploads the clips the cards use, then sends the
  * cards IMPORT_BATCH_SIZE at a time rather than all at once. Without `into` the cards
  * go into a new folder; with it they're added to the end of that folder, as long as
@@ -845,7 +845,7 @@ function ImportFolderDialog({
           <p className="mb-4 text-sm text-muted">
             {into ? (
               <>
-                Choose a <code>.json</code> or <code>.nandemo.zip</code> folder file, such as one made with Export. Its
+                Choose a <code>.json</code> or <code>.tandemo.zip</code> folder file, such as one made with Export. Its
                 cards are added after the{" "}
                 {into.count} already here. A folder can reach {MAX_IMPORT_CARDS} cards this way,{" "}
                 {into.count < MAX_IMPORT_CARDS
@@ -855,7 +855,7 @@ function ImportFolderDialog({
               </>
             ) : (
               <>
-                Choose a <code>.json</code> or <code>.nandemo.zip</code> folder file, such as one made with Export. It
+                Choose a <code>.json</code> or <code>.tandemo.zip</code> folder file, such as one made with Export. It
                 becomes a new folder with up to {MAX_IMPORT_CARDS} cards. A zip brings its audio clips along. See <code>folderDetails.md</code> for the format.
               </>
             )}

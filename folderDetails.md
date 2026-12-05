@@ -1,16 +1,16 @@
 # Folder file format
 
-Nandemo Study can export a folder to a file and import that file again. You can also write an import file yourself, in a text editor or from a script. This page describes that file.
+Tandemo can export a folder to a file and import that file again. You can also write an import file yourself, in a text editor or from a script. This page describes that file.
 
 There are two kinds of file:
 
 - **`.json` (version 1):** the questions and answers. A folder without audio exports as this.
-- **`.nandemo.zip` (version 2):** the same JSON, as `folder.json`, plus the cards' audio clips in a `media/` folder. A folder where any card has audio exports as this.
+- **`.tandemo.zip` (version 2):** the same JSON, as `folder.json`, plus the cards' audio clips in a `media/` folder. A folder where any card has audio exports as this.
 
 How to use them:
 
-- **Export:** open a folder on the Decks page and click **Export** next to the folder name. The browser downloads `<folder name>.json`, or `<folder name>.nandemo.zip` if the folder has audio.
-- **Import as a new folder:** on the Decks page, click **Import folder…** under the folder list and choose a `.json` or `.nandemo.zip` file. The cards go into a **new** folder.
+- **Export:** open a folder on the Decks page and click **Export** next to the folder name. The browser downloads `<folder name>.json`, or `<folder name>.tandemo.zip` if the folder has audio.
+- **Import as a new folder:** on the Decks page, click **Import folder…** under the folder list and choose a `.json` or `.tandemo.zip` file. The cards go into a **new** folder.
 - **Import into an existing folder:** open the folder and click **Import cards** next to its name. The file's cards are added after the cards already in the folder. The file's `name` is ignored.
 
 ## Example
@@ -37,7 +37,7 @@ The smallest file that imports:
 
 ## Example with audio (version 2)
 
-`Kanji N4.nandemo.zip` holds:
+`Kanji N4.tandemo.zip` holds:
 
 ```
 folder.json
@@ -77,7 +77,7 @@ The file (or `folder.json` in a zip) is one JSON object, saved as UTF-8.
 | Field        | Required | Type   | What it is |
 |--------------|----------|--------|------------|
 | `cards`      | Yes      | list   | The cards, in order. Each card is an object with `question` and `answer`, and optionally `audio`. |
-| `name`       | No       | text   | The name of the new folder. If it is missing or empty, the file name without `.json`, `.zip` or `.nandemo.zip` is used. |
+| `name`       | No       | text   | The name of the new folder. If it is missing or empty, the file name without `.json`, `.zip` or `.tandemo.zip` (or `.nandemo.zip`) is used. |
 | `format`     | No       | text   | If it is present, it must be `"nandemo-folder"`. |
 | `version`    | No       | number | If it is present, it must be `1` or `2`. Export writes `2` only for a zip with audio. |
 | `exportedAt` | No       | text   | When the file was exported (an ISO 8601 date). Import ignores it. |
@@ -88,7 +88,7 @@ Each card in `cards`:
 |------------|----------|------|-------|
 | `question` | Yes      | text | Not empty, and 500 characters or fewer. |
 | `answer`   | Yes      | text | Not empty, and 500 characters or fewer. |
-| `audio`    | No       | list | Only in a `.nandemo.zip`. The card's clips, at most 20. See below. |
+| `audio`    | No       | list | Only in a `.tandemo.zip`. The card's clips, at most 20. See below. |
 
 Each clip in `audio`:
 
@@ -110,7 +110,7 @@ Import removes spaces and line breaks from the start and end of every question, 
 - **Cards:** an import can have at most **500 cards**, and at least 1.
 - **Cards in an existing folder:** importing into a folder can take it up to **500 cards** in total. If the folder's cards plus the file's cards would be more than 500, the import is rejected before anything is sent, and nothing is added. The dialog says how many cards the folder has room for. For example, a folder with 480 cards can take a file with up to 20 cards.
 - **Characters:** each question and each answer can have at most **500 characters**. This limit is the same as in the Add card dialog.
-- **File size:** a `.json` file (or `folder.json` in a zip) can be at most **5 MB**. A `.nandemo.zip` can be at most **50 MB**.
+- **File size:** a `.json` file (or `folder.json` in a zip) can be at most **5 MB**. A `.tandemo.zip` can be at most **50 MB**.
 - **Audio:** each clip can be at most **2 MB**, and a card can have at most **20 clips**. Clips must be MP3, OGG, M4A or WAV; the server checks the file's contents, not just its name.
 
 ## What import does

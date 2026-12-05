@@ -10,6 +10,7 @@ const authRoutes = require("./routes/auth");
 const folderRoutes = require("./routes/folders");
 const flashcardRoutes = require("./routes/flashcards");
 const dailyRoutes = require("./routes/daily");
+const mediaRoutes = require("./routes/media");
 const attachVersus = require("./sockets/versus");
 
 const app = express();
@@ -40,6 +41,7 @@ app.get("/", (_req, res) => res.status(200).send("API OK"));
 app.use("/api", authRoutes);
 app.use("/api/folders", folderRoutes);
 app.use("/api/flashcards", flashcardRoutes);
+app.use("/api/media", mediaRoutes);
 app.use("/api", dailyRoutes);
 
 // --- DB

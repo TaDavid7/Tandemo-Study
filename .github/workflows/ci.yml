@@ -36,5 +36,8 @@ jobs:
         run: |
           npm ci
           npm run build || echo "no backend build step, skipping"
+      - name: Test (backend)
+        working-directory: backend
+        run: npm test
 
     

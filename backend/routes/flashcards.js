@@ -14,10 +14,7 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
-function getTodayDateOnly() {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-}
+const { getTodayDateOnly } = require("../lib/usage");
 
 // Same limit as the card dialog (frontend/src/app/home/page.tsx).
 const MAX_CHARS = 500;

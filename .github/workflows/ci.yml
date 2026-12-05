@@ -23,6 +23,9 @@ jobs:
         run: |
           npm ci
           NEXT_PUBLIC_SOCKET_URL=http://localhost:4000 npm run build
+      - name: Test frontend
+        working-directory: frontend
+        run: npm test
 
       # Backend
       - name: Setup Node (backend)

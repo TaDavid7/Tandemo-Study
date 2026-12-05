@@ -124,6 +124,9 @@ Edit `.env` with your values:
 | `PORT`        | Express server port (e.g. `5000`)                   |
 | `CORS_ORIGIN` | Frontend URL (e.g. `http://localhost:3000`)         |
 | `JWT_SECRET`  | A long random string used to sign tokens            |
+| `GOOGLE_TTS_API_KEY` | Optional. A Google Cloud API key restricted to the Cloud Text-to-Speech API, for card audio. Without it the app runs and existing clips play, but new clips can't be made |
+| `TTS_VOICE`   | Optional. The voice for card audio (default `ja-JP-Chirp3-HD-Charon`) |
+| `TTS_DAILY_LIMIT` | Optional. New clips (Google calls) per user per day (default `300`). Clips already made are free |
 
 ```bash
 npm run dev

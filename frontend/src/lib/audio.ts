@@ -15,16 +15,27 @@ const loading = new Map<string, Promise<Clip>>();
 // browsers (iOS Safari) only allow play() inside the tap itself.
 const ready = new Map<string, Clip>();
 
+/** A clip's bytes from the server. `hash` comes from the ETag, which is the clip's hash. */
+async function download(id: string) {
+  const res = await authfetch(`/api/media/${id}`);
+  if (!res.ok) throw new Error(res.status === 404 ? "This clip is gone." : `Couldn't load the clip (${res.status}).`);
+  const blob = await res.blob();
+  const etag = res.headers.get("etag");
+  return { blob, hash: etag ? etag.replace(/^W\//, "").replace(/"/g, "") : null };
+}
+
+/** A clip's bytes and hash, from memory if it's loaded, without keeping it (for export). */
+export async function fetchClip(id: string): Promise<Omit<Clip, "url">> {
+  return ready.get(id) ?? download(id);
+}
+
 /** Fetches a clip once and keeps it. Rejects (and forgets it) when the request fails. */
 export function loadClip(id: string): Promise<Clip> {
   let p = loading.get(id);
   if (!p) {
     p = (async () => {
-      const res = await authfetch(`/api/media/${id}`);
-      if (!res.ok) throw new Error(res.status === 404 ? "This clip is gone." : `Couldn't load the clip (${res.status}).`);
-      const blob = await res.blob();
-      const etag = res.headers.get("etag");
-      const clip = { url: URL.createObjectURL(blob), blob, hash: etag ? etag.replace(/^W\//, "").replace(/"/g, "") : null };
+      const { blob, hash } = await download(id);
+      const clip = { url: URL.createObjectURL(blob), blob, hash };
       ready.set(id, clip);
       return clip;
     })();

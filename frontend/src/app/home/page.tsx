@@ -8,8 +8,8 @@ import { QuestionText, useQuestionText } from "@/components/Speak";
 import { preloadClips } from "@/lib/audio";
 import { needsAudio } from "@/lib/cardLines";
 import {
-  IMPORT_BATCH_SIZE, MAX_FILE_BYTES, MAX_IMPORT_CARDS, FolderFileCard,
-  buildFolderFile, chunk, downloadTextFile, exportFileName, parseFolderFile, uniqueFolderName,
+  IMPORT_BATCH_SIZE, MAX_FILE_BYTES, MAX_IMPORT_CARDS, MAX_ZIP_BYTES, FolderFileCard,
+  buildFolderFile, chunk, downloadFile, exportFileName, isZipName, parseFolderFile, referencedMediaFiles, uniqueFolderName,
 } from "@/lib/folderFile";
 
 /** See the deck's motion.div: its presence keeps every value of that animation in Motion's JS loop. */
@@ -45,6 +45,9 @@ export default function DecksPage() {
   const { index, move: direction } = pos;
   const [flipped, setFlipped] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
+  // Export: "" when idle, else what it's doing; and the last export's error.
+  const [exporting, setExporting] = useState("");
+  const [exportError, setExportError] = useState<string | null>(null);
   const mobile = useMobile();
 
   const folder = folders.find((f) => f._id === folderId);
@@ -60,7 +63,28 @@ export default function DecksPage() {
     setShownFolder(folderId);
     setPos((p) => ({ ...p, index: 0 }));
     setFlipped(false);
+    setExportError(null);
   }
+
+  // A folder whose cards have audio exports as a .nandemo.zip with the clips; otherwise as .json.
+  const exportFolder = async () => {
+    if (!folder || exporting) return;
+    setExportError(null);
+    if (!cards.some((c) => c.audio?.length)) {
+      downloadFile(exportFileName(folder.name), buildFolderFile(folder.name, cards));
+      return;
+    }
+    setExporting("Exporting…");
+    try {
+      const { buildFolderZip } = await import("@/lib/folderZip");
+      const zip = await buildFolderZip(folder.name, cards, (done, total) => setExporting(`Exporting audio ${done} / ${total}…`));
+      downloadFile(exportFileName(folder.name, true), zip);
+    } catch (err) {
+      setExportError(`Export failed: ${(err as Error).message}`);
+    } finally {
+      setExporting("");
+    }
+  };
 
   const go = (step: number, swipe = false) => {
     if (!cards.length) return;
@@ -141,11 +165,11 @@ export default function DecksPage() {
                   </button>
                   {cards.length > 0 && (
                     <button
-                      disabled={cardsLoading}
-                      onClick={() => downloadTextFile(exportFileName(folder.name), buildFolderFile(folder.name, cards))}
+                      disabled={cardsLoading || !!exporting}
+                      onClick={exportFolder}
                       className="ml-3 underline-offset-4 hover:text-ink hover:underline disabled:opacity-40"
                     >
-                      Export
+                      {exporting || "Export"}
                     </button>
                   )}
                   {cards.length > 0 && (
@@ -159,6 +183,7 @@ export default function DecksPage() {
                   )}
                   <button onClick={() => setDialog({ kind: "deleteFolder" })} className="ml-3 underline-offset-4 hover:text-bad hover:underline">Delete</button>
                 </p>
+                {exportError && <div className="mt-3"><Notice>{exportError}</Notice></div>}
               </div>
               <div className="flex shrink-0 gap-2 mobile:grid mobile:grid-cols-2">
                 <Button variant="secondary" disabled onClick={() => setDialog({ kind: "pdf" })}>Import from PDF</Button>
@@ -602,18 +627,41 @@ async function withRetries<T>(run: () => Promise<T>, attempts = 3): Promise<T> {
     try {
       return await run();
     } catch (err) {
-      if (i >= attempts) throw err;
+      if (i >= attempts || (err as { noRetry?: boolean }).noRetry) throw err;
       await new Promise((r) => setTimeout(r, 500 * i));
     }
   }
 }
 
+/** Uploads one clip from an import file (POST /api/media). Returns its id. */
+async function uploadClip(blob: Blob, fileName: string, text: string): Promise<string> {
+  const form = new FormData();
+  form.append("file", blob, fileName);
+  form.append("text", text);
+  const res = await authfetch("/api/media", { method: "POST", body: form });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(`media/${fileName}: ${data.error || `upload failed (${res.status})`}`);
+    // A refused file (wrong type, too large) fails the same way every time.
+    if (res.status >= 400 && res.status < 500) Object.assign(err, { noRetry: true });
+    throw err;
+  }
+  return data._id as string;
+}
+
 type ImportState =
   | { step: "pick" }
-  | { step: "ready"; fileName: string; cards: FolderFileCard[] }
-  | { step: "importing"; done: number; total: number }
-  | { step: "done"; name: string; total: number }
-  | { step: "failed"; name: string; done: number; total: number; message: string };
+  | {
+      step: "ready"; fileName: string; cards: FolderFileCard[];
+      /** Reads a clip out of the zip; null for a .json file. */
+      readMedia: ((file: string) => Promise<Blob>) | null;
+    }
+  | { step: "importing"; phase: "audio" | "cards"; done: number; total: number }
+  | { step: "done"; name: string; total: number; clips: number }
+  /** name is null when it stopped before the new folder was made. */
+  | { step: "failed"; name: string | null; done: number; total: number; message: string };
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** The message when a file would take a folder past MAX_IMPORT_CARDS. Nothing is imported. */
 function overLimitMessage(folderName: string, have: number, adding: number) {
@@ -628,7 +676,8 @@ function overLimitMessage(folderName: string, have: number, adding: number) {
 }
 
 /**
- * Reads a folder file (format in folderDetails.md), checks every card, then sends the
+ * Reads a folder file (format in folderDetails.md): a .json, or a .nandemo.zip with
+ * audio clips. Checks all of it first, uploads the clips the cards use, then sends the
  * cards IMPORT_BATCH_SIZE at a time rather than all at once. Without `into` the cards
  * go into a new folder; with it they're added to the end of that folder, as long as
  * the folder stays within MAX_IMPORT_CARDS.
@@ -655,12 +704,16 @@ function ImportFolderDialog({
   const readFile = async (file: File | undefined) => {
     if (!file || busy) return;
     setErrors([]);
-    if (file.size > MAX_FILE_BYTES) {
+    const zip = isZipName(file.name) || /zip/.test(file.type);
+    const limit = zip ? MAX_ZIP_BYTES : MAX_FILE_BYTES;
+    if (file.size > limit) {
       setState({ step: "pick" });
-      setErrors([`The file is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`]);
+      setErrors([`The file is larger than ${limit / 1024 / 1024} MB.`]);
       return;
     }
-    const parsed = parseFolderFile(await file.text(), file.name);
+    const parsed = zip
+      ? await (await import("@/lib/folderZip")).readFolderZip(file)
+      : { ...parseFolderFile(await file.text(), file.name), readMedia: null };
     if (!parsed.ok) {
       setState({ step: "pick" });
       setErrors(parsed.errors);
@@ -673,40 +726,74 @@ function ImportFolderDialog({
       return;
     }
     setName(uniqueFolderName(parsed.name, folderNames));
-    setState({ step: "ready", fileName: file.name, cards: parsed.cards });
+    setState({ step: "ready", fileName: file.name, cards: parsed.cards, readMedia: parsed.readMedia });
   };
 
   const runImport = async (e: FormEvent) => {
     e.preventDefault();
     if (state.step !== "ready") return;
-    const { cards } = state;
+    const ready = state;
+    const { cards, readMedia } = ready;
     const total = cards.length;
     setErrors([]);
 
-    let folder: Folder;
     if (into) {
       const over = tooMany(total);
       if (over) { setState({ step: "pick" }); setErrors([over]); return; }
+    }
+
+    // 1. The clips, before the folder, so a failed upload leaves no half-made folder.
+    // Uploads of the same bytes are stored once, so trying again costs nothing extra.
+    const files = readMedia ? referencedMediaFiles(cards) : [];
+    const mediaIds = new Map<string, string>();
+    if (readMedia && files.length) {
+      const textOf = new Map(cards.flatMap((c) => (c.audio ?? []).map((a) => [a.file, a.text] as const)));
+      setState({ step: "importing", phase: "audio", done: 0, total: files.length });
+      let failed = false; // uploads still running after one fails mustn't overwrite the error
+      try {
+        const { mapPool } = await import("@/lib/folderZip");
+        await mapPool(files, 4, async (file) => {
+          const blob = await readMedia(file);
+          mediaIds.set(file, await withRetries(() => uploadClip(blob, file, textOf.get(file) ?? "")));
+          if (!failed) setState({ step: "importing", phase: "audio", done: mediaIds.size, total: files.length });
+        });
+      } catch (err) {
+        failed = true;
+        setState({ step: "failed", name: into?.folder.name ?? null, done: 0, total, message: (err as Error).message });
+        return;
+      }
+    }
+
+    // 2. The folder.
+    let folder: Folder;
+    if (into) {
       folder = into.folder;
     } else {
       try {
         folder = await api<Folder>("/api/folders", "POST", { name: name.trim() });
       } catch (err) {
         const msg = (err as Error).message;
+        setState(ready);
         setErrors([msg === "folder exists" ? "You already have a folder with that name. Choose another name." : msg]);
         return;
       }
     }
 
+    // 3. The cards, with their clips' ids. Cards without clips are sent exactly as in version 1.
+    const toSend = cards.map(({ question, answer, audio }) =>
+      audio?.length
+        ? { question, answer, audio: audio.map((a) => ({ text: a.text, media: mediaIds.get(a.file)! })) }
+        : { question, answer }
+    );
     let done = 0;
-    setState({ step: "importing", done, total });
+    setState({ step: "importing", phase: "cards", done, total });
     try {
-      for (const batch of chunk(cards, IMPORT_BATCH_SIZE)) {
+      for (const batch of chunk(toSend, IMPORT_BATCH_SIZE)) {
         await withRetries(() => api("/api/flashcards/batch", "POST", { folderId: folder._id, cards: batch }));
         done += batch.length;
-        setState({ step: "importing", done, total });
+        setState({ step: "importing", phase: "cards", done, total });
       }
-      setState({ step: "done", name: folder.name, total });
+      setState({ step: "done", name: folder.name, total, clips: files.length });
     } catch (err) {
       setState({ step: "failed", name: folder.name, done, total, message: (err as Error).message });
     }
@@ -720,9 +807,14 @@ function ImportFolderDialog({
         <div>
           <div className="mb-2 flex justify-between text-sm">
             <span className="font-medium">
-              {state.step === "importing" ? "Importing cards…" : state.step === "done" ? "Import finished" : "Import stopped"}
+              {state.step === "importing"
+                ? state.phase === "audio" ? "Uploading audio…" : "Importing cards…"
+                : state.step === "done" ? "Import finished" : "Import stopped"}
             </span>
-            <span className="tabular-nums text-muted">{state.step === "done" ? state.total : state.done} / {state.total}</span>
+            <span className="tabular-nums text-muted">
+              {state.step === "done" ? state.total : state.done} / {state.total}
+              {state.step === "importing" && state.phase === "audio" && " clips"}
+            </span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-ink/10">
             <div
@@ -732,13 +824,17 @@ function ImportFolderDialog({
           </div>
           <div className="mt-4 min-h-10">
             {state.step === "done" && (
-              <Notice tone="good">Added {state.total} card{state.total === 1 ? "" : "s"} to “{state.name}”.</Notice>
+              <Notice tone="good">
+                Added {plural(state.total, "card")}{state.clips > 0 && ` with ${plural(state.clips, "audio clip")}`} to “{state.name}”.
+              </Notice>
             )}
-            {state.step === "failed" && (
+            {state.step === "failed" && (state.name === null ? (
+              <Notice>Uploading the audio stopped, so nothing was imported: {state.message}</Notice>
+            ) : (
               <Notice>
                 Added {state.done} of {state.total} cards to “{state.name}”, then stopped: {state.message}
               </Notice>
-            )}
+            ))}
           </div>
           <div className="flex justify-end pt-2">
             <Button onClick={onClose} disabled={busy}>{busy ? "Importing…" : "Close"}</Button>
@@ -749,7 +845,8 @@ function ImportFolderDialog({
           <p className="mb-4 text-sm text-muted">
             {into ? (
               <>
-                Choose a <code>.json</code> folder file, such as one made with Export. Its cards are added after the{" "}
+                Choose a <code>.json</code> or <code>.nandemo.zip</code> folder file, such as one made with Export. Its
+                cards are added after the{" "}
                 {into.count} already here. A folder can reach {MAX_IMPORT_CARDS} cards this way,{" "}
                 {into.count < MAX_IMPORT_CARDS
                   ? `so this file can add up to ${MAX_IMPORT_CARDS - into.count}.`
@@ -758,8 +855,8 @@ function ImportFolderDialog({
               </>
             ) : (
               <>
-                Choose a <code>.json</code> folder file, such as one made with Export. It becomes a new folder with up
-                to {MAX_IMPORT_CARDS} cards. See <code>folderDetails.md</code> for the format.
+                Choose a <code>.json</code> or <code>.nandemo.zip</code> folder file, such as one made with Export. It
+                becomes a new folder with up to {MAX_IMPORT_CARDS} cards. A zip brings its audio clips along. See <code>folderDetails.md</code> for the format.
               </>
             )}
           </p>
@@ -773,14 +870,18 @@ function ImportFolderDialog({
           >
             <input
               type="file"
-              accept="application/json,.json"
+              accept="application/json,.json,application/zip,.zip"
               className="sr-only"
               onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = ""; }}
             />
             <span className="font-medium">{state.step === "ready" ? state.fileName : "Drop a folder file here"}</span>
             <span className="mt-1 text-sm text-muted">
               {state.step === "ready"
-                ? `${state.cards.length} card${state.cards.length === 1 ? "" : "s"} · click to choose a different file`
+                ? [
+                    plural(state.cards.length, "card"),
+                    ...(state.readMedia ? [plural(referencedMediaFiles(state.cards).length, "audio clip")] : []),
+                    "click to choose a different file",
+                  ].join(" · ")
                 : "or click to choose one"}
             </span>
           </label>

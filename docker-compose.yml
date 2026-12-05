@@ -15,7 +15,8 @@
 #   docker compose exec mongo sh -c 'mongorestore -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --gzip --drop --archive=/backups/<file name>.gz'
 #
 # The MongoDB login comes from .env next to this file.
-# JWT_SECRET (and OPENAI_API_KEY, if you use PDF import) come from backend/.env.
+# JWT_SECRET (and OPENAI_API_KEY, if you use PDF import, and GOOGLE_TTS_API_KEY, for
+# card audio) come from backend/.env.
 #
 # All ports are bound to 127.0.0.1, so only this computer can connect.
 

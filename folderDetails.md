@@ -129,7 +129,7 @@ The file holds the questions, answers and audio clips. Study progress (ease, int
 
 ## For developers
 
-- The format code is `frontend/src/lib/folderFile.ts` (the JSON, tested in `folderFile.test.ts`) and `frontend/src/lib/folderZip.ts` (the zip). The import dialog is `ImportFolderDialog` in `frontend/src/app/home/page.tsx`.
+- The format code is `frontend/src/lib/folderFile.ts` (the JSON, tested in `folderFile.test.ts`) and `frontend/src/lib/folderZip.ts` (the zip). The import dialog is `frontend/src/components/decks/ImportFolderDialog.tsx`.
 - Clips are uploaded with `POST /api/media` (multipart: `file`, and optionally `text`). It returns `{ "_id": "<media id>", … }`. The same bytes uploaded twice give the same id.
 - Import sends `POST /api/flashcards/batch` with `{ "folderId": "<id>", "cards": [{ "question": "…", "answer": "…", "audio": [{ "text": "…", "media": "<media id>" }] }] }`. `audio` is optional. One request can have at most 25 cards. The server refuses a request that would put more than 500 cards in the folder, and a clip that isn't one you uploaded or made. It checks every card again, so a script that calls the route directly gets the same limits.
 - If you change a limit, change it in `folderFile.ts`, in `backend/routes/flashcards.js` (cards, clips per card) or `backend/routes/media.js` (clip size), and on this page.

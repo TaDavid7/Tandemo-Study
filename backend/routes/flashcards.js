@@ -22,7 +22,7 @@ const upload = multer({
 
 const { getTodayDateOnly } = require("../lib/usage");
 
-// Same limit as the card dialog (frontend/src/app/home/page.tsx).
+// Same limit as the card dialog (frontend/src/components/decks/CardDialog.tsx).
 const MAX_CHARS = 500;
 const tooLong = (...texts) => texts.some((s) => typeof s === "string" && s.length > MAX_CHARS);
 

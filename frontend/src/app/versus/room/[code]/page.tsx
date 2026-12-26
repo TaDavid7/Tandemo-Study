@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { getSocket, getUsername, RoomPlayer, RoomState, useRequireAuth, VersusSettings } from "@/lib/api";
 import { Button, Chip, FitText, Notice, Panel, inputClass } from "@/components/ui";
 
-// Same range the server accepts (MIN_SECONDS/MAX_SECONDS in backend/sockets/versus.js).
+// Same range the server accepts (MIN_SECONDS/MAX_SECONDS in backend/lib/versusGame.js).
 const MIN_SECONDS = 5;
 const MAX_SECONDS = 60;
 // Quick picks next to the seconds box.
